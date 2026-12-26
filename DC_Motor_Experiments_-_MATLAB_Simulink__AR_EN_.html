@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DC Motor Experiments | تجارب محرك التيار المستمر</title>
+    <!-- Fonts: Cairo for Arabic, Inter & JetBrains Mono for English/Numbers -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        ar: ['Cairo', 'sans-serif'],
+                        en: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #f1f5f9;
+            color: #0f172a;
+            font-family: 'Cairo', 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+        /* Simulink grid background */
+        .simulink-grid {
+            background-color: #ffffff;
+            background-image:
+                linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        /* Language visibility helpers */
+        body.lang-ar .en-only { display: none !important; }
+        body.lang-en .ar-only { display: none !important; }
+        body.lang-en { direction: ltr; font-family: 'Inter', sans-serif; }
+        body.lang-ar { direction: rtl; font-family: 'Cairo', sans-serif; }
+        body.lang-both { direction: rtl; }
+
+        /* Animated wire current flow */
+        @keyframes dashFlow {
+            to { stroke-dashoffset: -24; }
+        }
+        .wire-flow {
+            stroke-dasharray: 6 6;
+            animation: dashFlow 0.9s linear infinite;
+        }
+        .wire-flow-fast {
+            stroke-dasharray: 6 6;
+            animation: dashFlow 0.45s linear infinite;
+        }
+        /* Rotor spin animation */
+        @keyframes spinRotor {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .rotor-spin {
+            transform-origin: center;
+            animation: spinRotor 1s linear infinite;
+        }
+        /* Range sliders */
+        input[type="range"] {
+            accent-color: #2563eb;
+            cursor: pointer;
+        }
+        input[type="range"]:disabled {
+            accent-color: #94a3b8;
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="lang-both min-h-screen antialiased pb-14">
+
+    <!-- Header -->
+    <header class="bg-slate-900 text-white shadow-md border-b border-slate-700 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shrink-0 shadow-inner">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="7"></circle>
+                        <path d="M12 5V2M12 22v-3M5 12H2M22 12h-3M9 12h6M12 9v6"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-extrabold leading-tight">
+                        <span class="ar-only">تجارب محرك التيار المستمر (DC Motor)</span>
+                        <span class="en-only block text-xs sm:text-sm font-semibold text-blue-300 font-en" dir="ltr">MATLAB/Simulink DC Motor Experiments</span>
+                    </h1>
+                </div>
+            </div>
+
+            <!-- Language Switcher -->
+            <div class="flex items-center gap-1 bg-slate-800 p-1 rounded-xl border border-slate-700 self-start sm:self-auto" dir="ltr">
+                <button data-lang="ar" class="lang-btn px-3 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-300 hover:text-white">العربية</button>
+                <button data-lang="both" class="lang-btn px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-blue-600 text-white shadow-sm">عربي + EN</button>
+                <button data-lang="en" class="lang-btn px-3 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-300 hover:text-white">English</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 mt-5 space-y-5">
+
+        <!-- Experiment Selector Tabs -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h2 class="text-sm font-bold text-slate-700 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0"></span>
+                    <span class="ar-only">اختر التجربة (يتاح تغيير المتغير المطلوب فقط):</span>
+                    <span class="en-only text-slate-500 font-en text-xs font-semibold" dir="ltr">Select Experiment (Only target variable is unlocked)</span>
+                </h2>
+                <span id="expBadge" class="text-xs font-bold px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                    التجربة 1 | Exp 1
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" id="expTabs">
+                <!-- Exp 1 -->
+                <button data-exp="1" class="exp-tab text-start p-3.5 rounded-xl border-2 transition-all duration-200 bg-blue-50/70 border-blue-600 shadow-sm">
+                    <div class="font-bold text-slate-900 text-sm ar-only">التجربة 1: تغيير <span class="text-blue-600 font-extrabold">Va</span></div>
+                    <div class="font-bold text-slate-700 text-xs font-en mt-0.5 en-only" dir="ltr">Exp 1: Change <span class="text-blue-600">Armature Voltage (Va)</span></div>
+                    <div class="text-[11px] text-slate-500 mt-1.5 ar-only">فولتية المجال وعزم الحمل ثابتة</div>
+                    <div class="text-[11px] text-slate-400 font-en en-only" dir="ltr">Vf &amp; TL locked constant</div>
+                </button>
+                <!-- Exp 2 -->
+                <button data-exp="2" class="exp-tab text-start p-3.5 rounded-xl border-2 transition-all duration-200 bg-slate-50 border-slate-200 hover:border-slate-300">
+                    <div class="font-bold text-slate-900 text-sm ar-only">التجربة 2: تغيير <span class="text-violet-600 font-extrabold">Vf</span></div>
+                    <div class="font-bold text-slate-700 text-xs font-en mt-0.5 en-only" dir="ltr">Exp 2: Change <span class="text-violet-600">Field Voltage (Vf)</span></div>
+                    <div class="text-[11px] text-slate-500 mt-1.5 ar-only">فولتية الآرميچر وعزم الحمل ثابتة</div>
+                    <div class="text-[11px] text-slate-400 font-en en-only" dir="ltr">Va &amp; TL locked constant</div>
+                </button>
+                <!-- Exp 3 -->
+                <button data-exp="3" class="exp-tab text-start p-3.5 rounded-xl border-2 transition-all duration-200 bg-slate-50 border-slate-200 hover:border-slate-300">
+                    <div class="font-bold text-slate-900 text-sm ar-only">التجربة 3: تغيير <span class="text-amber-600 font-extrabold">TL</span></div>
+                    <div class="font-bold text-slate-700 text-xs font-en mt-0.5 en-only" dir="ltr">Exp 3: Change <span class="text-amber-600">Load Torque (TL)</span></div>
+                    <div class="text-[11px] text-slate-500 mt-1.5 ar-only">فولتية الآرميچر والمجال ثابتة</div>
+                    <div class="text-[11px] text-slate-400 font-en en-only" dir="ltr">Va &amp; Vf locked constant</div>
+                </button>
+                <!-- Exp 4 -->
+                <button data-exp="4" class="exp-tab text-start p-3.5 rounded-xl border-2 transition-all duration-200 bg-slate-50 border-slate-200 hover:border-slate-300">
+                    <div class="font-bold text-slate-900 text-sm ar-only">التجربة 4: ربط <span class="text-emerald-600 font-extrabold">التوازي</span></div>
+                    <div class="font-bold text-slate-700 text-xs font-en mt-0.5 en-only" dir="ltr">Exp 4: <span class="text-emerald-600">Parallel Connection</span></div>
+                    <div class="text-[11px] text-slate-500 mt-1.5 ar-only">الآرميچر والمجال على التوازي (Vf = Va)</div>
+                    <div class="text-[11px] text-slate-400 font-en en-only" dir="ltr">Armature &amp; Field in Parallel</div>
+                </button>
+            </div>
+
+            <!-- Prominent Bilingual Experiment Question Card -->
+            <div id="expQuestionCard" class="mt-4 p-4 rounded-xl border-2 border-blue-200 bg-blue-50/50 transition-all duration-300">
+                <div class="flex items-start gap-3">
+                    <div id="expQuestionIcon" class="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0 font-extrabold text-lg">
+                        ?
+                    </div>
+                    <div class="space-y-1.5 w-full">
+                        <div id="expQuestionAr" class="ar-only text-sm sm:text-base text-slate-800 font-semibold leading-relaxed"></div>
+                        <div id="expQuestionEn" class="en-only text-xs sm:text-sm text-slate-600 font-en font-medium leading-relaxed" dir="ltr"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Workspace Grid: Diagram + Controls -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+            <!-- Simulink Interactive SVG Diagram -->
+            <section class="xl:col-span-8 bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <h3 class="font-bold text-slate-800 text-sm">
+                            <span class="ar-only">مخطط MATLAB/Simulink التفاعلي</span>
+                            <span class="en-only text-slate-500 font-en font-semibold text-xs" dir="ltr">Interactive Simulink Model</span>
+                        </h3>
+                    </div>
+                    <span id="connectionBadge" class="px-2.5 py-1 rounded-md text-xs font-bold bg-slate-200 text-slate-700">
+                        منفصل | Separate
+                    </span>
+                </div>
+
+                <div class="simulink-grid p-2 sm:p-4 flex items-center justify-center" dir="ltr">
+                    <svg id="simulinkSvg" viewBox="0 0 1100 460" style="width:100%; height:auto; max-width:100%;" class="block select-none">
+                        <defs>
+                            <marker id="arrowBlack" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                                <path d="M0,0 L8,4 L0,8 Z" fill="#1e293b"/>
+                            </marker>
+                            <marker id="arrowBlue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                                <path d="M0,0 L8,4 L0,8 Z" fill="#2563eb"/>
+                            </marker>
+                            <filter id="boxShadow" x="-10%" y="-10%" width="120%" height="120%">
+                                <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.08"/>
+                            </filter>
+                        </defs>
+
+                        <!-- powergui block -->
+                        <g transform="translate(930, 24)" filter="url(#boxShadow)">
+                            <rect width="130" height="58" rx="4" fill="#ffffff" stroke="#1e293b" stroke-width="1.6"/>
+                            <text x="65" y="34" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" font-weight="700" fill="#1e3a8a">Continuous</text>
+                            <text x="65" y="76" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" fill="#334155">powergui</text>
+                        </g>
+
+                        <!-- Voltage Measurement Block -->
+                        <g transform="translate(145, 62)" filter="url(#boxShadow)">
+                            <rect width="64" height="48" rx="2" fill="#ffffff" stroke="#1e293b" stroke-width="1.6"/>
+                            <text x="11" y="20" font-family="JetBrains Mono, monospace" font-size="13" font-weight="bold" fill="#0f172a">+</text>
+                            <text x="11" y="39" font-family="JetBrains Mono, monospace" font-size="13" font-weight="bold" fill="#0f172a">-</text>
+                            <text x="42" y="29" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="16" font-weight="bold" fill="#2563eb">V</text>
+                            <text x="32" y="65" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#334155">Voltage Measurement</text>
+                        </g>
+
+                        <!-- Wire Voltage Measurement to Display1 -->
+                        <path d="M 209 86 L 285 86" fill="none" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arrowBlack)"/>
+
+                        <!-- Display1 (Va) -->
+                        <g transform="translate(289, 64)" filter="url(#boxShadow)">
+                            <rect width="155" height="44" rx="2" fill="#ffffff" stroke="#1e293b" stroke-width="1.6"/>
+                            <rect x="7" y="7" width="141" height="30" rx="1" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+                            <text id="svgDisplayVa" x="140" y="28" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="16" font-weight="700" fill="#0f172a">240</text>
+                            <text x="77" y="62" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#334155">Display1 (Va)</text>
+                        </g>
+
+                        <!-- Wire Va+ to Voltage Measurement + -->
+                        <path d="M 95 232 L 95 77 L 145 77" fill="none" stroke="#1e293b" stroke-width="1.8"/>
+                        <!-- Wire Voltage Measurement - to Ground -->
+                        <path d="M 145 97 L 122 97 L 122 158" fill="none" stroke="#1e293b" stroke-width="1.8"/>
+                        <g transform="translate(122, 158)">
+                            <line x1="-11" y1="0" x2="11" y2="0" stroke="#1e293b" stroke-width="2"/>
+                            <line x1="-7" y1="5" x2="7" y2="5" stroke="#1e293b" stroke-width="1.7"/>
+                            <line x1="-3" y1="10" x2="3" y2="10" stroke="#1e293b" stroke-width="1.5"/>
+                        </g>
+
+                        <!-- Constant Block (TL) -->
+                        <g transform="translate(230, 158)" filter="url(#boxShadow)">
+                            <rect width="80" height="48" rx="2" fill="#ffffff" stroke="#1e293b" stroke-width="1.6"/>
+                            <text id="svgConstantTL" x="40" y="30" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#0f172a">10</text>
+                            <text x="40" y="65" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#334155">Constant (TL)</text>
+                        </g>
+                        <path d="M 310 182 L 420 182" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+
+                        <!-- DC Voltage Source (Va) -->
+                        <g transform="translate(95, 280)">
+                            <path d="M 0 -48 L 325 -48" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+                            <path d="M 0 -48 L 325 -48" fill="none" stroke="#93c5fd" stroke-width="2.5" class="wire-flow"/>
+                            <circle cx="0" cy="-48" r="4" fill="#1e293b"/>
+                            <line x1="0" y1="-48" x2="0" y2="-12" stroke="#1e293b" stroke-width="2.2"/>
+                            <line x1="-16" y1="-12" x2="16" y2="-12" stroke="#1e293b" stroke-width="2.8"/>
+                            <line x1="-8" y1="-2" x2="8" y2="-2" stroke="#1e293b" stroke-width="2.2"/>
+                            <text x="-24" y="-14" font-family="JetBrains Mono, monospace" font-size="15" font-weight="bold" fill="#2563eb">+</text>
+                            <text x="-24" y="10" font-family="JetBrains Mono, monospace" font-size="15" font-weight="bold" fill="#1e293b">-</text>
+                            <line x1="0" y1="-2" x2="0" y2="95" stroke="#1e293b" stroke-width="2.2"/>
+                            <g transform="translate(0, 95)">
+                                <line x1="-14" y1="0" x2="14" y2="0" stroke="#1e293b" stroke-width="2.2"/>
+                                <line x1="-9" y1="6" x2="9" y2="6" stroke="#1e293b" stroke-width="1.9"/>
+                                <line x1="-4" y1="12" x2="4" y2="12" stroke="#1e293b" stroke-width="1.6"/>
+                            </g>
+                            <text x="22" y="-2" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#1e293b">DC Voltage Source</text>
+                            <text id="svgSourceVaLabel" x="22" y="16" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#2563eb">Va = 240 V</text>
+                        </g>
+
+                        <!-- DC Machine Block -->
+                        <g transform="translate(420, 152)" filter="url(#boxShadow)">
+                            <rect width="184" height="164" rx="4" fill="#ffffff" stroke="#1e293b" stroke-width="2.2"/>
+                            <text x="10" y="34" font-family="JetBrains Mono, monospace" font-size="13" font-weight="bold" fill="#2563eb">TL</text>
+                            <text x="174" y="34" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="13" font-weight="bold" fill="#2563eb">m</text>
+                            <polyline points="30,30 58,30 64,46" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+                            <polyline points="154,30 126,30 120,46" fill="none" stroke="#2563eb" stroke-width="1.8"/>
+
+                            <g transform="translate(92, 80)">
+                                <circle cx="0" cy="0" r="27" fill="#f8fafc" stroke="#1e293b" stroke-width="2.2"/>
+                                <g id="rotorGraphic" class="rotor-spin">
+                                    <line x1="0" y1="-20" x2="0" y2="20" stroke="#cbd5e1" stroke-width="1.8"/>
+                                    <line x1="-20" y1="0" x2="20" y2="0" stroke="#cbd5e1" stroke-width="1.8"/>
+                                </g>
+                                <text x="0" y="6" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="16" font-weight="700" fill="#0f172a">dc</text>
+                                <rect x="-33" y="-6" width="6" height="12" fill="#1e293b"/>
+                                <rect x="27" y="-6" width="6" height="12" fill="#1e293b"/>
+                            </g>
+                            <line x1="0" y1="80" x2="59" y2="80" stroke="#1e293b" stroke-width="2"/>
+                            <line x1="125" y1="80" x2="184" y2="80" stroke="#1e293b" stroke-width="2"/>
+                            <text x="8" y="74" font-family="JetBrains Mono, monospace" font-size="12" font-weight="bold" fill="#334155">A+</text>
+                            <text x="176" y="74" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="12" font-weight="bold" fill="#334155">A-</text>
+
+                            <text x="8" y="138" font-family="JetBrains Mono, monospace" font-size="12" font-weight="bold" fill="#334155">F+</text>
+                            <text x="176" y="138" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="12" font-weight="bold" fill="#334155">F-</text>
+                            <path d="M 0 132 L 56 132 C 56 114, 72 114, 72 132 C 72 114, 88 114, 88 132 C 88 114, 104 114, 104 132 C 104 114, 120 114, 120 132 L 184 132" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+                            <text x="92" y="186" text-anchor="middle" font-family="Inter, sans-serif" font-size="13.5" font-weight="700" fill="#0f172a">DC Machine</text>
+                        </g>
+
+                        <!-- A- Wire to Ground -->
+                        <g transform="translate(604, 232)">
+                            <path d="M 0 0 L 105 0 L 105 143" fill="none" stroke="#1e293b" stroke-width="2.2"/>
+                            <g transform="translate(105, 143)">
+                                <line x1="-14" y1="0" x2="14" y2="0" stroke="#1e293b" stroke-width="2.2"/>
+                                <line x1="-9" y1="6" x2="9" y2="6" stroke="#1e293b" stroke-width="1.9"/>
+                                <line x1="-4" y1="12" x2="4" y2="12" stroke="#1e293b" stroke-width="1.6"/>
+                            </g>
+                        </g>
+
+                        <!-- Separate Field Source (Exp 1, 2, 3) -->
+                        <g id="separateFieldGroup">
+                            <path d="M 420 284 L 390 284 L 390 382 L 504 382" fill="none" stroke="#7c3aed" stroke-width="2.5"/>
+                            <path d="M 520 382 L 634 382 L 634 284 L 604 284" fill="none" stroke="#7c3aed" stroke-width="2.5"/>
+                            <path d="M 420 284 L 390 284 L 390 382 L 504 382" fill="none" stroke="#ddd6fe" stroke-width="2.5" class="wire-flow"/>
+                            <line x1="504" y1="365" x2="504" y2="399" stroke="#1e293b" stroke-width="2.8"/>
+                            <line x1="520" y1="373" x2="520" y2="391" stroke="#1e293b" stroke-width="2.2"/>
+                            <text x="488" y="370" font-family="JetBrains Mono, monospace" font-size="14" font-weight="bold" fill="#7c3aed">+</text>
+                            <text x="526" y="370" font-family="JetBrains Mono, monospace" font-size="14" font-weight="bold" fill="#1e293b">-</text>
+                            <text x="512" y="420" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#1e293b">DC Voltage Source 1</text>
+                            <text id="svgSourceVfLabel" x="512" y="438" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700" fill="#7c3aed">Vf = 240 V</text>
+                        </g>
+
+                        <!-- Parallel Field Wiring (Exp 4) -->
+                        <g id="parallelFieldGroup" class="hidden">
+                            <path d="M 420 284 L 368 284 L 368 232" fill="none" stroke="#059669" stroke-width="2.8"/>
+                            <path d="M 368 232 L 368 284 L 420 284" fill="none" stroke="#6ee7b7" stroke-width="2.5" class="wire-flow-fast"/>
+                            <circle cx="368" cy="232" r="5" fill="#059669"/>
+                            <path d="M 604 284 L 709 284" fill="none" stroke="#059669" stroke-width="2.8"/>
+                            <circle cx="709" cy="284" r="5" fill="#059669"/>
+                            <rect x="392" y="362" width="240" height="36" rx="8" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.6"/>
+                            <text x="512" y="385" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#047857">Parallel with Va (Vf = Va)</text>
+                        </g>
+
+                        <!-- Bus wire to Display -->
+                        <line x1="604" y1="182" x2="804" y2="182" stroke="#1e293b" stroke-width="3.4" marker-end="url(#arrowBlack)"/>
+
+                        <!-- Simulink Display Block (4 outputs) -->
+                        <g transform="translate(808, 138)" filter="url(#boxShadow)">
+                            <rect width="246" height="168" rx="3" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
+                            <!-- Row 1: Speed -->
+                            <rect x="10" y="12" width="226" height="31" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+                            <text x="18" y="32" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#64748b">ω (rad/s)</text>
+                            <text id="svgOutSpeed" x="226" y="32" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#0f172a">209.2</text>
+
+                            <!-- Row 2: Ia -->
+                            <rect x="10" y="49" width="226" height="31" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+                            <text x="18" y="69" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#64748b">Ia (A)</text>
+                            <text id="svgOutIa" x="226" y="69" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#2563eb">11.01</text>
+
+                            <!-- Row 3: If -->
+                            <rect x="10" y="86" width="226" height="31" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+                            <text x="18" y="106" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#64748b">If (A)</text>
+                            <text id="svgOutIf" x="226" y="106" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#7c3aed">1.066</text>
+
+                            <!-- Row 4: Te -->
+                            <rect x="10" y="123" width="226" height="31" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+                            <text x="18" y="143" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#64748b">Te (N·m)</text>
+                            <text id="svgOutTe" x="226" y="143" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="17" font-weight="700" fill="#059669">11.13</text>
+
+                            <text x="123" y="190" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#334155">Display</text>
+                        </g>
+                    </svg>
+                </div>
+            </section>
+
+            <!-- Control Panel -->
+            <section class="xl:col-span-4 space-y-4">
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                        <h3 class="font-bold text-slate-800 text-sm">
+                            <span class="ar-only">لوحة التحكم</span>
+                            <span class="en-only text-slate-500 font-en text-xs font-semibold" dir="ltr">Control Panel</span>
+                        </h3>
+                        <button id="resetBtn" class="text-xs font-bold text-blue-600 hover:underline">
+                            <span class="ar-only">إعادة ضبط</span>
+                            <span class="en-only font-en">Reset</span>
+                        </button>
+                    </div>
+
+                    <!-- Active variable indicator -->
+                    <div id="activeVarBadge" class="text-xs font-bold px-3 py-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-2">
+                        <span id="activeVarDot" class="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0"></span>
+                        <span id="activeVarText" class="leading-snug">المتغير النشط: Va | Active: Va</span>
+                    </div>
+
+                    <!-- Va Control -->
+                    <div id="vaControlCard" class="p-3 rounded-xl border-2 border-blue-400 bg-blue-50/30 transition-all">
+                        <div class="flex justify-between items-center gap-2 mb-1.5">
+                            <div class="min-w-0">
+                                <label for="vaSlider" class="block text-xs font-bold text-slate-800 ar-only">فولتية الآرميچر (Va)</label>
+                                <span class="block text-[11px] font-semibold text-slate-500 font-en en-only" dir="ltr">Armature Voltage (Va)</span>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0" dir="ltr">
+                                <span id="vaLockBadge" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">🔒</span>
+                                <input id="vaInput" type="number" min="0" max="300" step="5" value="240" class="w-16 text-center font-mono font-bold text-xs border border-slate-300 rounded-md py-1 bg-white disabled:bg-slate-100 disabled:text-slate-400">
+                                <span class="text-[11px] font-bold text-slate-500">V</span>
+                            </div>
+                        </div>
+                        <input id="vaSlider" type="range" min="0" max="300" step="5" value="240" class="w-full">
+                        <div class="flex justify-between text-[10px] text-slate-400 font-mono mt-0.5" dir="ltr">
+                            <span>0 V</span><span>240 V</span><span>300 V</span>
+                        </div>
+                    </div>
+
+                    <!-- Vf Control -->
+                    <div id="vfControlCard" class="p-3 rounded-xl border border-slate-200 bg-slate-50 transition-all">
+                        <div class="flex justify-between items-center gap-2 mb-1.5">
+                            <div class="min-w-0">
+                                <label for="vfSlider" class="block text-xs font-bold text-slate-800 ar-only">فولتية المجال (Vf)</label>
+                                <span class="block text-[11px] font-semibold text-slate-500 font-en en-only" dir="ltr">Field Voltage (Vf)</span>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0" dir="ltr">
+                                <span id="vfLockBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">🔒</span>
+                                <input id="vfInput" type="number" min="50" max="300" step="5" value="240" class="w-16 text-center font-mono font-bold text-xs border border-slate-300 rounded-md py-1 bg-white disabled:bg-slate-100 disabled:text-slate-400">
+                                <span class="text-[11px] font-bold text-slate-500">V</span>
+                            </div>
+                        </div>
+                        <input id="vfSlider" type="range" min="50" max="300" step="5" value="240" class="w-full">
+                        <div class="flex justify-between text-[10px] text-slate-400 font-mono mt-0.5" dir="ltr">
+                            <span>50 V</span><span>240 V</span><span>300 V</span>
+                        </div>
+                        <div id="vfParallelNote" class="hidden text-[11px] font-semibold text-emerald-700 mt-1.5 leading-snug">
+                            <span class="ar-only">مربوط تلقائياً مع Va على التوازي.</span>
+                            <span class="en-only font-en" dir="ltr">Linked to Va (Parallel).</span>
+                        </div>
+                    </div>
+
+                    <!-- TL Control -->
+                    <div id="tlControlCard" class="p-3 rounded-xl border border-slate-200 bg-slate-50 transition-all">
+                        <div class="flex justify-between items-center gap-2 mb-1.5">
+                            <div class="min-w-0">
+                                <label for="tlSlider" class="block text-xs font-bold text-slate-800 ar-only">عزم الحمل (TL)</label>
+                                <span class="block text-[11px] font-semibold text-slate-500 font-en en-only" dir="ltr">Load Torque (TL)</span>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0" dir="ltr">
+                                <span id="tlLockBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600">🔒</span>
+                                <input id="tlInput" type="number" min="0" max="30" step="1" value="10" class="w-16 text-center font-mono font-bold text-xs border border-slate-300 rounded-md py-1 bg-white disabled:bg-slate-100 disabled:text-slate-400">
+                                <span class="text-[11px] font-bold text-slate-500">N·m</span>
+                            </div>
+                        </div>
+                        <input id="tlSlider" type="range" min="0" max="30" step="1" value="10" class="w-full">
+                        <div class="flex justify-between text-[10px] text-slate-400 font-mono mt-0.5" dir="ltr">
+                            <span>0</span><span>10</span><span>30 N·m</span>
+                        </div>
+                    </div>
+
+                    <!-- Record Reading Button -->
+                    <button id="recordBtn" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"></path>
+                        </svg>
+                        <span class="ar-only">تسجيل القراءة</span>
+                        <span class="en-only font-en text-xs">Record Reading</span>
+                    </button>
+                </div>
+
+                <!-- Live Digital Output Cards -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+                        <div class="text-[11px] text-slate-500 font-semibold">
+                            <span class="ar-only">السرعة</span> <span class="en-only font-en">Speed (ω)</span>
+                        </div>
+                        <div class="text-lg font-extrabold font-mono text-slate-900 mt-0.5" dir="ltr">
+                            <span id="cardSpeed">209.2</span> <span class="text-[10px] font-normal text-slate-400">rad/s</span>
+                        </div>
+                        <div class="text-[11px] font-mono text-blue-600 font-bold" dir="ltr">
+                            <span id="cardRpm">1998</span> RPM
+                        </div>
+                    </div>
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+                        <div class="text-[11px] text-slate-500 font-semibold">
+                            <span class="ar-only">تيار الآرميچر</span> <span class="en-only font-en">Ia</span>
+                        </div>
+                        <div class="text-lg font-extrabold font-mono text-blue-600 mt-0.5" dir="ltr">
+                            <span id="cardIa">11.01</span> <span class="text-[10px] font-normal text-slate-400">A</span>
+                        </div>
+                    </div>
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+                        <div class="text-[11px] text-slate-500 font-semibold">
+                            <span class="ar-only">تيار المجال</span> <span class="en-only font-en">If</span>
+                        </div>
+                        <div class="text-lg font-extrabold font-mono text-violet-600 mt-0.5" dir="ltr">
+                            <span id="cardIf">1.066</span> <span class="text-[10px] font-normal text-slate-400">A</span>
+                        </div>
+                    </div>
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+                        <div class="text-[11px] text-slate-500 font-semibold">
+                            <span class="ar-only">العزم الكهربائي</span> <span class="en-only font-en">Te</span>
+                        </div>
+                        <div class="text-lg font-extrabold font-mono text-emerald-600 mt-0.5" dir="ltr">
+                            <span id="cardTe">11.13</span> <span class="text-[10px] font-normal text-slate-400">N·m</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Data Logging Table -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+                <div>
+                    <h3 class="font-bold text-slate-800 text-sm sm:text-base">
+                        <span class="ar-only">جدول القراءات المسجلة</span>
+                        <span class="en-only text-slate-500 font-en font-semibold text-xs" dir="ltr">Recorded Readings Table</span>
+                    </h3>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="exportCsvBtn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors">
+                        <span class="ar-only">تصدير</span> <span class="en-only font-en">CSV</span>
+                    </button>
+                    <button id="clearTableBtn" class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors">
+                        <span class="ar-only">مسح</span> <span class="en-only font-en">Clear</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto" dir="ltr">
+                <table class="w-full text-xs sm:text-sm text-center">
+                    <thead class="bg-slate-100 text-slate-700 text-[11px] uppercase border-b border-slate-200">
+                        <tr>
+                            <th class="px-3 py-2.5 font-bold">#</th>
+                            <th class="px-3 py-2.5 font-bold">Exp</th>
+                            <th class="px-3 py-2.5 font-bold">Mode</th>
+                            <th class="px-3 py-2.5 font-bold">Va (V)</th>
+                            <th class="px-3 py-2.5 font-bold">Vf (V)</th>
+                            <th class="px-3 py-2.5 font-bold">TL (N·m)</th>
+                            <th class="px-3 py-2.5 font-bold">ω (rad/s)</th>
+                            <th class="px-3 py-2.5 font-bold">RPM</th>
+                            <th class="px-3 py-2.5 font-bold">Ia (A)</th>
+                            <th class="px-3 py-2.5 font-bold">If (A)</th>
+                            <th class="px-3 py-2.5 font-bold">Te (N·m)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="readingsBody" class="divide-y divide-slate-100 font-mono">
+                        <tr>
+                            <td colspan="11" class="px-4 py-8 text-center text-slate-400 font-sans">
+                                <span class="ar-only">لا توجد قراءات بعد.</span>
+                                <span class="en-only font-en">No readings recorded yet.</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Toast notification -->
+    <div id="toast" class="fixed bottom-5 left-5 bg-slate-900 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-xl opacity-0 pointer-events-none transition-opacity duration-300 z-50">
+        Done
+    </div>
+
+    <script>
+        // Calibrated DC Motor constants matching screenshot values at Va=240, Vf=240, TL=10:
+        // ω = 209.2 rad/s, Ia = 11.01 A, If = 1.066 A, Te = 11.13 N·m
+        const MOTOR = {
+            Ra: 2.59037,
+            Rf: 225.1407,
+            K: 0.94831,
+            B: 0.0054015
+        };
+
+        const state = {
+            exp: 1,
+            lang: 'both',
+            mode: 'separate',
+            Va: 240,
+            Vf: 240,
+            TL: 10,
+            readings: []
+        };
+
+        const expConfig = {
+            1: {
+                qAr: 'ما هو تأثير تغيير <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-extrabold">فولتية الآرميچر (Va)</span> على سرعة المحرك، تيار المجال، تيار الآرميچر، والعزم، مع ثبات Vf و TL؟',
+                qEn: 'What is the effect of changing <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-bold">Armature Voltage (Va)</span> on motor speed, field current, armature current, and torque, while keeping Vf and TL constant?',
+                activeText: 'المتغير النشط: Va | Active: Va',
+                badgeClass: 'text-xs font-bold px-3 py-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-2',
+                dotClass: 'w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0',
+                qCardClass: 'mt-4 p-4 rounded-xl border-2 border-blue-200 bg-blue-50/50 transition-all duration-300',
+                qIconClass: 'w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0 font-extrabold text-lg',
+                tabActive: ['bg-blue-50/70', 'border-blue-600', 'shadow-sm'],
+                unlock: { va: true, vf: false, tl: false },
+                mode: 'separate',
+                activeBorder: 'border-blue-400 bg-blue-50/30'
+            },
+            2: {
+                qAr: 'ما هو تأثير تغيير <span class="px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 font-extrabold">فولتية المجال (Vf)</span> على سرعة المحرك، تيار المجال، تيار الآرميچر، والعزم، مع ثبات Va و TL؟',
+                qEn: 'What is the effect of changing <span class="px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 font-bold">Field Voltage (Vf)</span> on motor speed, field current, armature current, and torque, while keeping Va and TL constant?',
+                activeText: 'المتغير النشط: Vf | Active: Vf',
+                badgeClass: 'text-xs font-bold px-3 py-2 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 flex items-center gap-2',
+                dotClass: 'w-2 h-2 rounded-full bg-violet-600 animate-pulse shrink-0',
+                qCardClass: 'mt-4 p-4 rounded-xl border-2 border-violet-200 bg-violet-50/50 transition-all duration-300',
+                qIconClass: 'w-9 h-9 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0 font-extrabold text-lg',
+                tabActive: ['bg-violet-50/70', 'border-violet-600', 'shadow-sm'],
+                unlock: { va: false, vf: true, tl: false },
+                mode: 'separate',
+                activeBorder: 'border-violet-400 bg-violet-50/30'
+            },
+            3: {
+                qAr: 'ما هو تأثير تغيير <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-extrabold">عزم الحمل (TL)</span> على سرعة المحرك، تيار المجال، تيار الآرميچر، والعزم، مع ثبات Va و Vf؟',
+                qEn: 'What is the effect of changing <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-bold">Load Torque (TL)</span> on motor speed, field current, armature current, and torque, while keeping Va and Vf constant?',
+                activeText: 'المتغير النشط: TL | Active: TL',
+                badgeClass: 'text-xs font-bold px-3 py-2 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-2',
+                dotClass: 'w-2 h-2 rounded-full bg-amber-600 animate-pulse shrink-0',
+                qCardClass: 'mt-4 p-4 rounded-xl border-2 border-amber-200 bg-amber-50/50 transition-all duration-300',
+                qIconClass: 'w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 font-extrabold text-lg',
+                tabActive: ['bg-amber-50/70', 'border-amber-600', 'shadow-sm'],
+                unlock: { va: false, vf: false, tl: true },
+                mode: 'separate',
+                activeBorder: 'border-amber-400 bg-amber-50/30'
+            },
+            4: {
+                qAr: 'ما هو تأثير ربط دائرتي الآرميچر والمجال <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-extrabold">على التوازي (Parallel)</span> على سرعة المحرك، تيار المجال، تيار الآرميچر، والعزم؟',
+                qEn: 'What is the effect of connecting the armature and field circuits in <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold">Parallel</span> on motor speed, field current, armature current, and torque?',
+                activeText: 'ربط توازي (Vf = Va) | Parallel Mode',
+                badgeClass: 'text-xs font-bold px-3 py-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-2',
+                dotClass: 'w-2 h-2 rounded-full bg-emerald-600 animate-pulse shrink-0',
+                qCardClass: 'mt-4 p-4 rounded-xl border-2 border-emerald-200 bg-emerald-50/50 transition-all duration-300',
+                qIconClass: 'w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 font-extrabold text-lg',
+                tabActive: ['bg-emerald-50/70', 'border-emerald-600', 'shadow-sm'],
+                unlock: { va: true, vf: false, tl: true },
+                mode: 'parallel',
+                activeBorder: 'border-emerald-400 bg-emerald-50/30'
+            }
+        };
+
+        // DOM references
+        const expTabs = document.querySelectorAll('.exp-tab');
+        const langBtns = document.querySelectorAll('.lang-btn');
+        const vaSlider = document.getElementById('vaSlider');
+        const vaInput = document.getElementById('vaInput');
+        const vfSlider = document.getElementById('vfSlider');
+        const vfInput = document.getElementById('vfInput');
+        const tlSlider = document.getElementById('tlSlider');
+        const tlInput = document.getElementById('tlInput');
+        const toast = document.getElementById('toast');
+
+        function showToast(msg) {
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            setTimeout(() => toast.classList.add('opacity-0'), 2000);
+        }
+
+        // Language switcher
+        function setLanguage(lang) {
+            state.lang = lang;
+            document.body.classList.remove('lang-ar', 'lang-en', 'lang-both');
+            document.body.classList.add(`lang-${lang}`);
+            langBtns.forEach(btn => {
+                const active = btn.dataset.lang === lang;
+                btn.className = active
+                    ? 'lang-btn px-3 py-1.5 rounded-lg text-xs font-bold transition-all bg-blue-600 text-white shadow-sm'
+                    : 'lang-btn px-3 py-1.5 rounded-lg text-xs font-bold transition-all text-slate-300 hover:text-white';
+            });
+        }
+
+        langBtns.forEach(btn => btn.addEventListener('click', () => setLanguage(btn.dataset.lang)));
+
+        // Physics calculation
+        function calculateMotor() {
+            const Va = state.Va;
+            const VfEff = state.mode === 'parallel' ? state.Va : state.Vf;
+            const TL = state.TL;
+
+            const If = VfEff / MOTOR.Rf;
+            const kPhi = MOTOR.K * If;
+            const denom = (MOTOR.Ra * MOTOR.B) + (kPhi * kPhi);
+            const w = denom > 0 ? Math.max(0, (kPhi * Va - MOTOR.Ra * TL) / denom) : 0;
+            const rpm = w * (60 / (2 * Math.PI));
+            const Ia = (Va - kPhi * w) / MOTOR.Ra;
+            const Te = kPhi * Ia;
+
+            return { Va, VfEff, TL, w, rpm, Ia, If, Te };
+        }
+
+        // Update UI values & SVG diagram
+        function updateUI() {
+            const res = calculateMotor();
+
+            document.getElementById('cardSpeed').textContent = res.w.toFixed(1);
+            document.getElementById('cardRpm').textContent = Math.round(res.rpm);
+            document.getElementById('cardIa').textContent = res.Ia.toFixed(2);
+            document.getElementById('cardIf').textContent = res.If.toFixed(3);
+            document.getElementById('cardTe').textContent = res.Te.toFixed(2);
+
+            document.getElementById('svgDisplayVa').textContent = res.Va.toFixed(0);
+            document.getElementById('svgConstantTL').textContent = res.TL.toFixed(0);
+            document.getElementById('svgSourceVaLabel').textContent = `Va = ${res.Va.toFixed(0)} V`;
+            document.getElementById('svgSourceVfLabel').textContent = `Vf = ${res.VfEff.toFixed(0)} V`;
+
+            document.getElementById('svgOutSpeed').textContent = res.w.toFixed(1);
+            document.getElementById('svgOutIa').textContent = res.Ia.toFixed(2);
+            document.getElementById('svgOutIf').textContent = res.If.toFixed(3);
+            document.getElementById('svgOutTe').textContent = res.Te.toFixed(2);
+
+            // Mirror Vf input when in parallel mode
+            if (state.mode === 'parallel') {
+                vfSlider.value = res.Va;
+                vfInput.value = res.Va;
+            }
+
+            // Rotor spin speed proportional to ω
+            const rotor = document.getElementById('rotorGraphic');
+            if (res.w < 1) {
+                rotor.style.animationPlayState = 'paused';
+            } else {
+                rotor.style.animationPlayState = 'running';
+                const dur = Math.max(0.2, Math.min(3, 210 / res.w));
+                rotor.style.animationDuration = `${dur}s`;
+            }
+        }
+
+        function applyLock(slider, input, card, badge, unlocked, activeBorder) {
+            slider.disabled = !unlocked;
+            input.disabled = !unlocked;
+            badge.classList.toggle('hidden', unlocked);
+            card.className = unlocked
+                ? `p-3 rounded-xl border-2 ${activeBorder} transition-all`
+                : 'p-3 rounded-xl border border-slate-200 bg-slate-100/70 opacity-80 transition-all';
+        }
+
+        function setExperiment(expNum) {
+            state.exp = expNum;
+            const cfg = expConfig[expNum];
+            state.mode = cfg.mode;
+
+            // Reset to default baseline on experiment switch
+            state.Va = 240;
+            state.Vf = 240;
+            state.TL = 10;
+            vaSlider.value = vaInput.value = 240;
+            vfSlider.value = vfInput.value = 240;
+            tlSlider.value = tlInput.value = 10;
+
+            // Update tabs
+            expTabs.forEach(btn => {
+                const isActive = Number(btn.dataset.exp) === expNum;
+                btn.className = 'exp-tab text-start p-3.5 rounded-xl border-2 transition-all duration-200 ' +
+                    (isActive ? cfg.tabActive.join(' ') : 'bg-slate-50 border-slate-200 hover:border-slate-300');
+            });
+
+            document.getElementById('expBadge').textContent = `التجربة ${expNum} | Exp ${expNum}`;
+            document.getElementById('expQuestionCard').className = cfg.qCardClass;
+            document.getElementById('expQuestionIcon').className = cfg.qIconClass;
+            document.getElementById('expQuestionAr').innerHTML = cfg.qAr;
+            document.getElementById('expQuestionEn').innerHTML = cfg.qEn;
+
+            document.getElementById('activeVarBadge').className = cfg.badgeClass;
+            document.getElementById('activeVarDot').className = cfg.dotClass;
+            document.getElementById('activeVarText').textContent = cfg.activeText;
+
+            // Update parallel/separate diagram
+            const isParallel = state.mode === 'parallel';
+            document.getElementById('separateFieldGroup').classList.toggle('hidden', isParallel);
+            document.getElementById('parallelFieldGroup').classList.toggle('hidden', !isParallel);
+            document.getElementById('vfParallelNote').classList.toggle('hidden', !isParallel);
+            document.getElementById('connectionBadge').textContent = isParallel ? 'توازي | Parallel' : 'منفصل | Separate';
+            document.getElementById('connectionBadge').className = isParallel
+                ? 'px-2.5 py-1 rounded-md text-xs font-bold bg-emerald-100 text-emerald-700 border border-emerald-200'
+                : 'px-2.5 py-1 rounded-md text-xs font-bold bg-slate-200 text-slate-700';
+
+            applyLock(vaSlider, vaInput, document.getElementById('vaControlCard'), document.getElementById('vaLockBadge'), cfg.unlock.va, cfg.activeBorder);
+            applyLock(vfSlider, vfInput, document.getElementById('vfControlCard'), document.getElementById('vfLockBadge'), cfg.unlock.vf, cfg.activeBorder);
+            applyLock(tlSlider, tlInput, document.getElementById('tlControlCard'), document.getElementById('tlLockBadge'), cfg.unlock.tl, cfg.activeBorder);
+
+            updateUI();
+        }
+
+        expTabs.forEach(btn => btn.addEventListener('click', () => setExperiment(Number(btn.dataset.exp))));
+
+        function bindControl(slider, input, key) {
+            slider.addEventListener('input', () => {
+                if (slider.disabled) return;
+                state[key] = Number(slider.value);
+                input.value = slider.value;
+                updateUI();
+            });
+            input.addEventListener('input', () => {
+                if (input.disabled) return;
+                const val = Number(input.value);
+                if (!Number.isNaN(val)) {
+                    state[key] = Math.max(Number(slider.min), Math.min(Number(slider.max), val));
+                    slider.value = state[key];
+                    updateUI();
+                }
+            });
+        }
+
+        bindControl(vaSlider, vaInput, 'Va');
+        bindControl(vfSlider, vfInput, 'Vf');
+        bindControl(tlSlider, tlInput, 'TL');
+
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            state.Va = 240;
+            state.Vf = 240;
+            state.TL = 10;
+            vaSlider.value = vaInput.value = 240;
+            vfSlider.value = vfInput.value = 240;
+            tlSlider.value = tlInput.value = 10;
+            updateUI();
+            showToast('Reset to defaults | تمت إعادة الضبط');
+        });
+
+        // Data logging table
+        function renderTable() {
+            const tbody = document.getElementById('readingsBody');
+            if (state.readings.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="11" class="px-4 py-8 text-center text-slate-400 font-sans">لا توجد قراءات بعد | No readings recorded yet.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = state.readings.map((r, i) => `
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-3 py-2 text-slate-400">${i + 1}</td>
+                    <td class="px-3 py-2 font-sans font-bold text-blue-600">Exp ${r.exp}</td>
+                    <td class="px-3 py-2 font-sans text-xs">${r.mode === 'parallel' ? 'Parallel' : 'Separate'}</td>
+                    <td class="px-3 py-2">${r.Va.toFixed(0)}</td>
+                    <td class="px-3 py-2">${r.VfEff.toFixed(0)}</td>
+                    <td class="px-3 py-2">${r.TL.toFixed(0)}</td>
+                    <td class="px-3 py-2 font-bold text-slate-900">${r.w.toFixed(1)}</td>
+                    <td class="px-3 py-2 text-slate-600">${Math.round(r.rpm)}</td>
+                    <td class="px-3 py-2 font-bold text-blue-600">${r.Ia.toFixed(2)}</td>
+                    <td class="px-3 py-2 font-bold text-violet-600">${r.If.toFixed(3)}</td>
+                    <td class="px-3 py-2 font-bold text-emerald-600">${r.Te.toFixed(2)}</td>
+                </tr>
+            `).join('');
+        }
+
+        document.getElementById('recordBtn').addEventListener('click', () => {
+            const res = calculateMotor();
+            state.readings.push({ exp: state.exp, mode: state.mode, ...res });
+            renderTable();
+            showToast('Reading recorded | تم تسجيل القراءة');
+        });
+
+        document.getElementById('clearTableBtn').addEventListener('click', () => {
+            state.readings = [];
+            renderTable();
+            showToast('Table cleared | تم مسح الجدول');
+        });
+
+        document.getElementById('exportCsvBtn').addEventListener('click', () => {
+            if (state.readings.length === 0) {
+                showToast('Table is empty | الجدول فارغ');
+                return;
+            }
+            const header = 'No,Experiment,Mode,Va(V),Vf(V),TL(N.m),Speed(rad/s),Speed(RPM),Ia(A),If(A),Te(N.m)\n';
+            const rows = state.readings.map((r, i) =>
+                `${i + 1},Exp ${r.exp},${r.mode},${r.Va.toFixed(0)},${r.VfEff.toFixed(0)},${r.TL.toFixed(0)},${r.w.toFixed(1)},${Math.round(r.rpm)},${r.Ia.toFixed(2)},${r.If.toFixed(3)},${r.Te.toFixed(2)}`
+            ).join('\n');
+            const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'DC_Motor_Experiments.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('CSV exported | تم تصدير الملف');
+        });
+
+        // Init
+        setExperiment(1);
+    </script>
+</body>
+</html>
